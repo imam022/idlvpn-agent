@@ -36,7 +36,7 @@ while true; do
     case "$opt" in
         1)
             read -rp " Masukkan Token baru (kosongkan untuk acak otomatis): " new_tok
-            [ -z "$new_tok" ] && new_tok=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+            [ -z "$new_tok" ] && new_tok="IDL-$(tr -dc 'A-Z0-9' </dev/urandom | head -c 7)"
             sed -i '/^TOKEN=/d' "$CONF"
             echo "TOKEN=${new_tok}" >> "$CONF"
             systemctl restart idlvpn-agent

@@ -53,7 +53,7 @@ if [ -f "$CONF" ]; then
 fi
 PORT=${PORT:-8449}
 if [ -z "$TOKEN" ]; then
-    TOKEN=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+    TOKEN="IDL-$(tr -dc 'A-Z0-9' </dev/urandom | head -c 7)"
 fi
 
 cat <<CONF_EOF > "$CONF"
@@ -84,6 +84,36 @@ SVC_EOF
 
 ufw allow "${PORT}/tcp" 2>/dev/null || true
 iptables -I INPUT -p tcp --dport "${PORT}" -j ACCEPT 2>/dev/null || true
+
+
+# Auto-konfigurasi Reverse Proxy Nginx Port 80 -> 127.0.0.1:8449
+if command -v nginx >/dev/null 2>&1; then
+    python3 - <<'NGX_PY'
+import os, re
+proxy_block = """
+    location ^~ /api/ {
+        proxy_pass http://127.0.0.1:8449;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+"""
+for root_dir in ["/etc/nginx/conf.d", "/etc/nginx/sites-enabled"]:
+    if not os.path.isdir(root_dir):
+        continue
+    for fn in os.listdir(root_dir):
+        fp = os.path.join(root_dir, fn)
+        if not os.path.isfile(fp):
+            continue
+        txt = open(fp, "r", encoding="utf-8", errors="ignore").read()
+        if "listen 80" in txt and "127.0.0.1:8449" not in txt:
+            new_txt, n = re.subn(r'(listen\s+80[^;]*;)', r'\1\n' + proxy_block, txt, count=1)
+            if n > 0:
+                open(fp, "w", encoding="utf-8").write(new_txt)
+NGX_PY
+    nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
+fi
 
 systemctl daemon-reload
 systemctl enable idlvpn-agent >/dev/null 2>&1
