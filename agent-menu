@@ -1,0 +1,88 @@
+#!/bin/bash
+CYAN='\033[0;36m'
+GOLD='\033[1;33m'
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+NC='\033[0m'
+CONF="/etc/idlvpn/agent.conf"
+
+while true; do
+    clear
+    source "$CONF" 2>/dev/null
+    PORT=${PORT:-8449}
+    TOKEN=${TOKEN:-"(Belum diatur)"}
+    IP=$(curl -s ipv4.icanhazip.com)
+    DOMAIN=$(cat /etc/xray/domain 2>/dev/null || cat /etc/v2ray/domain 2>/dev/null || echo "$IP")
+    STATUS=$(systemctl is-active idlvpn-agent 2>/dev/null || echo "inactive")
+
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e "${GOLD}         IDLVPN PANEL AGENT MANAGER         ${NC}"
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e " IP VPS     : ${GREEN}${IP}${NC}"
+    echo -e " Domain     : ${GREEN}${DOMAIN}${NC}"
+    echo -e " Port Agent : ${GOLD}${PORT}${NC}"
+    echo -e " Token API  : ${CYAN}${TOKEN}${NC}"
+    echo -e " Status     : ${GREEN}${STATUS}${NC}"
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e " [1] Ganti Token API"
+    echo -e " [2] Ganti Port Agent"
+    echo -e " [3] Restart Service Agent"
+    echo -e " [4] Update Agent ke Versi Terbaru"
+    echo -e " [5] Uninstall IDLVPN Panel Agent"
+    echo -e " [0] Keluar"
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    read -rp " Pilih menu [0-5]: " opt
+
+    case "$opt" in
+        1)
+            read -rp " Masukkan Token baru (kosongkan untuk acak otomatis): " new_tok
+            [ -z "$new_tok" ] && new_tok=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+            sed -i '/^TOKEN=/d' "$CONF"
+            echo "TOKEN=${new_tok}" >> "$CONF"
+            systemctl restart idlvpn-agent
+            echo -e "${GREEN}Token berhasil diperbarui: ${new_tok}${NC}"
+            sleep 2
+            ;;
+        2)
+            read -rp " Masukkan Port baru (contoh 8449): " new_port
+            if [[ "$new_port" =~ ^[0-9]+$ ]]; then
+                sed -i '/^PORT=/d' "$CONF"
+                echo "PORT=${new_port}" >> "$CONF"
+                ufw allow "${new_port}/tcp" 2>/dev/null || true
+                iptables -I INPUT -p tcp --dport "${new_port}" -j ACCEPT 2>/dev/null || true
+                systemctl restart idlvpn-agent
+                echo -e "${GREEN}Port berhasil diubah ke ${new_port}${NC}"
+            else
+                echo -e "${RED}Port tidak valid!${NC}"
+            fi
+            sleep 2
+            ;;
+        3)
+            systemctl restart idlvpn-agent
+            echo -e "${GREEN}Service idlvpn-agent berhasil di-restart!${NC}"
+            sleep 1.5
+            ;;
+        4)
+            echo -e "${CYAN}Mengunduh pembaruan agent...${NC}"
+            wget -qO /usr/local/sbin/idlvpn-agent.py "https://raw.githubusercontent.com/imam022/idlvpn-agent/main/idlvpn-agent.py?t=$(date +%s)"
+            chmod +x /usr/local/sbin/idlvpn-agent.py
+            systemctl restart idlvpn-agent
+            echo -e "${GREEN}Pembaruan selesai!${NC}"
+            sleep 1.5
+            ;;
+        5)
+            read -rp " Yakin ingin menghapus IDLVPN Panel Agent? (y/n): " yn
+            if [[ "$yn" =~ ^[Yy]$ ]]; then
+                systemctl stop idlvpn-agent 2>/dev/null
+                systemctl disable idlvpn-agent 2>/dev/null
+                rm -f /etc/systemd/system/idlvpn-agent.service /usr/local/sbin/idlvpn-agent.py /usr/local/sbin/agent /usr/local/sbin/panel-agent
+                systemctl daemon-reload
+                echo -e "${GOLD}IDLVPN Panel Agent telah dihapus.${NC}"
+                exit 0
+            fi
+            ;;
+        0)
+            exit 0
+            ;;
+    esac
+done
